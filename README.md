@@ -126,8 +126,7 @@ MixCure.call("Acme.Math", :safe_div, [10, 0])
 
   ```elixir
   dialyzer: [
-    exclude_files: ["/Cure\\..*\\.beam"],
-    plt_ignore_apps: [:cure]
+    exclude_files: ["/Cure\\..*\\.beam"]
   ]
   ```
 

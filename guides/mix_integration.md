@@ -547,9 +547,7 @@ from them:
 
 ```elixir
 dialyzer: [
-  exclude_files: ["/Cure\\..*\\.beam"],
-  # If you depend on a pure Cure Mix app, ignore its app in the PLT as well:
-  plt_ignore_apps: [:cure]
+  exclude_files: ["/Cure\\..*\\.beam"]
 ]
 ```
 

@@ -24,7 +24,6 @@ defmodule MixCure.MixProject do
         plt_file: {:no_warn, ".dialyzer/dialyzer.plt"},
         plt_add_deps: :app_tree,
         plt_add_apps: [:mix, :ex_unit],
-        plt_ignore_apps: [:cure],
         plt_core_path: ".dialyzer",
         exclude_files: ["/Cure\\..*\\.beam"],
         list_unused_filters: true,
