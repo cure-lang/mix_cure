@@ -8,7 +8,7 @@ on:
 
 env:
   MIX_ENV: test
-  MIX_CURE_USE_HEX: "1"
+  CURE_REF: main
 
 jobs:
   test:
@@ -30,14 +30,23 @@ jobs:
           elixir-version: ${{ matrix.elixir }}
           otp-version: ${{ matrix.otp }}
 
+      - name: Checkout Cure dependency
+        id: cure
+        uses: ./.github/actions/checkout-cure
+        with:
+          ref: ${{ env.CURE_REF }}
+          elixir-version: ${{ matrix.elixir }}
+          otp-version: ${{ matrix.otp }}
+
       - name: Restore dependencies cache
         uses: actions/cache@v4
         with:
           path: |
             deps
             _build
-          key: ${{ runner.os }}-mix-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('**/mix.lock') }}
+          key: ${{ runner.os }}-mix-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('**/mix.lock') }}-${{ steps.cure.outputs.sha }}
           restore-keys: |
+            ${{ runner.os }}-mix-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('**/mix.lock') }}-
             ${{ runner.os }}-mix-${{ matrix.elixir }}-${{ matrix.otp }}-
 
       - name: Install dependencies
@@ -69,14 +78,23 @@ jobs:
           elixir-version: '1.20'
           otp-version: '29'
 
+      - name: Checkout Cure dependency
+        id: cure
+        uses: ./.github/actions/checkout-cure
+        with:
+          ref: ${{ env.CURE_REF }}
+          elixir-version: '1.20'
+          otp-version: '29'
+
       - name: Restore dependencies cache
         uses: actions/cache@v4
         with:
           path: |
             deps
             _build
-          key: ${{ runner.os }}-mix-quality-${{ hashFiles('**/mix.lock') }}
+          key: ${{ runner.os }}-mix-quality-${{ hashFiles('**/mix.lock') }}-${{ steps.cure.outputs.sha }}
           restore-keys: |
+            ${{ runner.os }}-mix-quality-${{ hashFiles('**/mix.lock') }}-
             ${{ runner.os }}-mix-quality-
 
       - name: Install dependencies
@@ -116,14 +134,23 @@ jobs:
           elixir-version: '1.20'
           otp-version: '29'
 
+      - name: Checkout Cure dependency
+        id: cure
+        uses: ./.github/actions/checkout-cure
+        with:
+          ref: ${{ env.CURE_REF }}
+          elixir-version: '1.20'
+          otp-version: '29'
+
       - name: Restore dependencies cache
         uses: actions/cache@v4
         with:
           path: |
             deps
             _build
-          key: ${{ runner.os }}-mix-docs-${{ hashFiles('**/mix.lock') }}
+          key: ${{ runner.os }}-mix-docs-${{ hashFiles('**/mix.lock') }}-${{ steps.cure.outputs.sha }}
           restore-keys: |
+            ${{ runner.os }}-mix-docs-${{ hashFiles('**/mix.lock') }}-
             ${{ runner.os }}-mix-docs-
 
       - name: Install dependencies

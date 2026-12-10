@@ -1,0 +1,82 @@
+name: Checkout Cure dependency
+description: Resolve, cache, and expose cure-lang/cure-lang as a local Mix path dependency via CURE_PATH
+
+inputs:
+  ref:
+    description: >-
+      Git ref of cure-lang/cure-lang to check out (branch, tag, or commit SHA).
+    required: false
+    default: "main"
+  elixir-version:
+    description: Elixir version (included in the cache key for compiled priv/ebin artifacts)
+    required: false
+    default: "1.20"
+  otp-version:
+    description: Erlang/OTP version (included in the cache key for compiled priv/ebin artifacts)
+    required: false
+    default: "29"
+
+outputs:
+  path:
+    description: Local filesystem path to the cure-lang checkout
+    value: ${{ runner.temp }}/cure-lang
+  sha:
+    description: Resolved commit SHA of cure-lang/cure-lang
+    value: ${{ steps.resolve.outputs.sha }}
+  cache-hit:
+    description: Whether the cure-lang checkout was restored from cache
+    value: ${{ steps.cache.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve cure-lang revision
+      id: resolve
+      shell: bash
+      env:
+        CURE_REF: ${{ inputs.ref }}
+      run: |
+        set -euo pipefail
+        ref="$CURE_REF"
+
+        tag_sha="$(git ls-remote --tags https://github.com/cure-lang/cure-lang.git \
+          "refs/tags/${ref}" "refs/tags/${ref}^{}" \
+          | awk '$2 ~ /\^\{\}$/ { peeled=$1 } !($2 ~ /\^\{\}$/) { raw=$1 } END { print (peeled != "" ? peeled : raw) }')"
+
+        if [ -n "$tag_sha" ]; then
+          sha="$tag_sha"
+        else
+          branch_sha="$(git ls-remote --heads https://github.com/cure-lang/cure-lang.git \
+            "refs/heads/${ref}" \
+            | awk 'NR==1 {print $1}')"
+          sha="${branch_sha:-$ref}"
+        fi
+
+        echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+        echo "Resolved cure-lang ref '${ref}' -> ${sha}"
+
+    - name: Cache cure-lang checkout
+      id: cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/cure-lang
+        key: ${{ runner.os }}-cure-lang-${{ inputs.elixir-version }}-${{ inputs.otp-version }}-${{ steps.resolve.outputs.sha }}
+
+    - name: Clone cure-lang
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        CURE_REF: ${{ inputs.ref }}
+        CURE_DIR: ${{ runner.temp }}/cure-lang
+      run: |
+        set -euo pipefail
+        rm -rf "$CURE_DIR"
+        git clone --depth 1 --branch "$CURE_REF" https://github.com/cure-lang/cure-lang.git "$CURE_DIR" 2>/dev/null || {
+          git clone https://github.com/cure-lang/cure-lang.git "$CURE_DIR"
+          git -C "$CURE_DIR" checkout "$CURE_REF"
+        }
+
+    - name: Export CURE_PATH
+      shell: bash
+      run: |
+        echo "CURE_PATH=${{ runner.temp }}/cure-lang" >> "$GITHUB_ENV"

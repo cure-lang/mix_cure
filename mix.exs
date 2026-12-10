@@ -59,8 +59,8 @@ defmodule MixCure.MixProject do
 
   defp deps do
     [
-      # Core dependency — uses the sibling cure-lang checkout during local
-      # development unless MIX_CURE_USE_HEX=1 is set; uses Hex otherwise.
+      # Core dependency — uses CURE_PATH or the sibling cure-lang checkout during
+      # local development and CI unless MIX_CURE_USE_HEX=1 is set; uses Hex otherwise.
       cure_dep(),
 
       # Development, documentation, and quality
@@ -73,11 +73,20 @@ defmodule MixCure.MixProject do
 
   defp cure_dep do
     sibling = Path.expand("../cure-lang", __DIR__)
+    env_path = System.get_env("CURE_PATH")
 
-    if System.get_env("MIX_CURE_USE_HEX") != "1" and File.dir?(sibling) do
-      {:cure, path: sibling}
-    else
-      {:cure, "~> 0.40"}
+    cond do
+      System.get_env("MIX_CURE_USE_HEX") == "1" ->
+        {:cure, "~> 0.40"}
+
+      is_binary(env_path) and env_path != "" ->
+        {:cure, path: Path.expand(env_path, __DIR__)}
+
+      File.dir?(sibling) ->
+        {:cure, path: sibling}
+
+      true ->
+        {:cure, "~> 0.40"}
     end
   end
 
