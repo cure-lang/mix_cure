@@ -8,7 +8,7 @@ on:
 
 env:
   MIX_ENV: test
-  CURE_REF: main
+  CURE_RELEASE: v0.40.0
 
 jobs:
   test:
@@ -24,17 +24,20 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6.0.3
 
+      - name: Install z3
+        run: sudo apt-get update && sudo apt-get install -y z3
+
       - name: Set up Elixir
         uses: erlef/setup-beam@v1
         with:
           elixir-version: ${{ matrix.elixir }}
           otp-version: ${{ matrix.otp }}
 
-      - name: Checkout Cure dependency
+      - name: Set up Cure release
         id: cure
-        uses: ./.github/actions/checkout-cure
+        uses: ./.github/actions/setup-cure-release
         with:
-          ref: ${{ env.CURE_REF }}
+          version: ${{ env.CURE_RELEASE }}
           elixir-version: ${{ matrix.elixir }}
           otp-version: ${{ matrix.otp }}
 
@@ -44,9 +47,8 @@ jobs:
           path: |
             deps
             _build
-          key: ${{ runner.os }}-mix-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('**/mix.lock') }}-${{ steps.cure.outputs.sha }}
+          key: ${{ runner.os }}-mix-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('**/mix.lock') }}
           restore-keys: |
-            ${{ runner.os }}-mix-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('**/mix.lock') }}-
             ${{ runner.os }}-mix-${{ matrix.elixir }}-${{ matrix.otp }}-
 
       - name: Install dependencies
@@ -78,23 +80,14 @@ jobs:
           elixir-version: '1.20'
           otp-version: '29'
 
-      - name: Checkout Cure dependency
-        id: cure
-        uses: ./.github/actions/checkout-cure
-        with:
-          ref: ${{ env.CURE_REF }}
-          elixir-version: '1.20'
-          otp-version: '29'
-
       - name: Restore dependencies cache
         uses: actions/cache@v4
         with:
           path: |
             deps
             _build
-          key: ${{ runner.os }}-mix-quality-${{ hashFiles('**/mix.lock') }}-${{ steps.cure.outputs.sha }}
+          key: ${{ runner.os }}-mix-quality-${{ hashFiles('**/mix.lock') }}
           restore-keys: |
-            ${{ runner.os }}-mix-quality-${{ hashFiles('**/mix.lock') }}-
             ${{ runner.os }}-mix-quality-
 
       - name: Install dependencies
@@ -106,8 +99,8 @@ jobs:
       - name: Restore PLT cache
         uses: actions/cache@v4
         with:
-          path: .dialyzer
-          key: ${{ runner.os }}-plt-${{ hashFiles('**/mix.lock') }}
+          path: .dialyzer/*.plt*
+          key: ${{ runner.os }}-plt-${{ hashFiles('**/mix.exs', '**/mix.lock') }}
           restore-keys: |
             ${{ runner.os }}-plt-
 
@@ -134,23 +127,14 @@ jobs:
           elixir-version: '1.20'
           otp-version: '29'
 
-      - name: Checkout Cure dependency
-        id: cure
-        uses: ./.github/actions/checkout-cure
-        with:
-          ref: ${{ env.CURE_REF }}
-          elixir-version: '1.20'
-          otp-version: '29'
-
       - name: Restore dependencies cache
         uses: actions/cache@v4
         with:
           path: |
             deps
             _build
-          key: ${{ runner.os }}-mix-docs-${{ hashFiles('**/mix.lock') }}-${{ steps.cure.outputs.sha }}
+          key: ${{ runner.os }}-mix-docs-${{ hashFiles('**/mix.lock') }}
           restore-keys: |
-            ${{ runner.os }}-mix-docs-${{ hashFiles('**/mix.lock') }}-
             ${{ runner.os }}-mix-docs-
 
       - name: Install dependencies

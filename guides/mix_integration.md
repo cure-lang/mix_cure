@@ -246,6 +246,34 @@ defmodule MixCure do
 end
 ```
 
+## 2.4 Zero-Dependency Release Mode (Default) vs. `USE_CURE_RELEASE=false`
+
+By default, `mix_cure` operates in **zero-dependency release mode** and shells
+out to a standalone `cure` release executable on your machine or CI runner:
+
+1. `mix_cure`'s `mix.exs` omits `:cure` from `deps/0`, leaving **zero runtime
+   dependencies**.
+2. `Mix.Tasks.Compile.Cure` delegates to `MixCure.Backend.CLI`, which invokes
+   `cure compile --output-dir ...` and copies the emitted `Cure.*.beam` files
+   and `.cure_manifest` flat into `Mix.Project.compile_path()`.
+3. `MixCure.ensure_stdlib/1` locates precompiled `Cure.Std.*.beam` files from
+   `:stdlib_dir`, `Application.get_env(:mix_cure, :stdlib_dir)`, `CURE_LIB`,
+   `$CURE_HOME/priv/ebin`, or `priv/ebin` next to the resolved `cure` binary
+   and loads them directly via `:code.load_binary/3`.
+
+To pin a specific `cure` binary, set `CURE_BIN=/path/to/cure` or configure
+`cure_bin: "/path/to/cure"` in `mix.exs`.
+
+If you prefer to compile Cure in-process using the `:cure` Elixir dependency
+(for example against a local `../cure-lang` checkout or Hex package), set
+`USE_CURE_RELEASE=false` (or `"0"`):
+
+```bash
+USE_CURE_RELEASE=false mix deps.get
+USE_CURE_RELEASE=false mix compile
+USE_CURE_RELEASE=false mix test
+```
+
 ---
 
 ## 3. Step-by-Step: Using Cure Libraries in Your Mix Project

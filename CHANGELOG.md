@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Zero-dependency Cure release mode as the default: `mix_cure` now has zero
+  runtime dependencies by default and shells out to the standalone `cure`
+  executable via `MixCure.Backend.CLI`. Set `USE_CURE_RELEASE=false` (or `"0"`)
+  to pull in the `:cure` Elixir dependency and compile in-process.
+- Pluggable backend architecture (`MixCure.Backend`, `MixCure.Backend.Library`,
+  `MixCure.Backend.CLI`) with `:cure_backend` (`:library | :cli`), `:cure_bin`,
+  `CURE_BIN`, and `CURE_LIB` / `CURE_HOME` stdlib resolution.
+- `MixCure.release_mode?/0` and `MixCure.backend/1` helpers.
+
 ## [0.1.0] - 2026-12-10
 
 ### Added

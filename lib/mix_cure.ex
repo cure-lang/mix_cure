@@ -20,20 +20,44 @@ defmodule MixCure do
         MixCure.ensure_stdlib!()
         ...
       end
+
+  ## Backends (Release CLI vs. `:cure` Elixir dependency)
+
+  By default `mix_cure` has **zero runtime dependencies** and shells out to a
+  standalone `cure` release executable (`MixCure.Backend.CLI`). Set
+  `USE_CURE_RELEASE=false` (or `"0"`) to depend on the `:cure` Elixir package
+  and invoke its compiler API in-process (`MixCure.Backend.Library`).
   """
 
-  alias Cure.Stdlib.Preload
+  alias MixCure.Backend
+
+  @doc """
+  Return `true` when release/CLI mode is active (the default unless
+  `USE_CURE_RELEASE` is set to `"false"` or `"0"`).
+  """
+  @spec release_mode?() :: boolean()
+  def release_mode?, do: Backend.release_mode?()
+
+  @doc """
+  Return the active backend module (`MixCure.Backend.Library` or
+  `MixCure.Backend.CLI`) for the given project config or options.
+  """
+  @spec backend(keyword()) :: module()
+  def backend(config \\ []), do: Backend.resolve(config)
 
   @doc """
   Verify and load the Cure standard library BEAM modules into the running VM.
 
-  Accepts the same options as `Cure.Stdlib.Preload.preload/1`, defaulting to
-  `kind: :all`. Returns `:ok` or `{:error, reason}`.
+  In library mode, accepts the same options as `Cure.Stdlib.Preload.preload/1`,
+  defaulting to `kind: :all`. In CLI/release mode, loads precompiled
+  `Cure.Std.*.beam` modules from disk (optionally configured via `:stdlib_dir`,
+  `CURE_LIB`, `CURE_HOME`, or next to the `cure` binary).
+
+  Returns `:ok` or `{:error, reason}`.
   """
   @spec ensure_stdlib(keyword()) :: :ok | {:error, term()}
   def ensure_stdlib(opts \\ [kind: :all]) when is_list(opts) do
-    opts = Keyword.put_new(opts, :kind, :all)
-    Preload.preload(opts)
+    Backend.resolve(opts).ensure_stdlib(opts)
   end
 
   @doc """

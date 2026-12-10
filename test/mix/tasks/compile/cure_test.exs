@@ -1,9 +1,9 @@
 defmodule Mix.Tasks.Compile.CureTest do
   use ExUnit.Case, async: false
 
-  alias Cure.Compiler.BuildManifest
   alias Mix.Task.Compiler.Diagnostic
   alias Mix.Tasks.Compile.Cure, as: CureCompiler
+  alias MixCure.Backend
 
   setup do
     tmp_root =
@@ -32,6 +32,76 @@ defmodule Mix.Tasks.Compile.CureTest do
   test "compiles local .cure files, supports incremental noop, force, and clean", %{
     tmp_root: root
   } do
+    assert_local_compile_lifecycle(root, [])
+  end
+
+  test "compiles a Cure.toml cure_dep and a local .cure consumer together", %{tmp_root: root} do
+    assert_cure_dep_and_consumer(root, [])
+  end
+
+  test "returns structured Mix.Task.Compiler.Diagnostic on Cure type error", %{tmp_root: root} do
+    assert_type_error_diagnostic(root, [])
+  end
+
+  describe "CLI release backend (cure_backend: :cli)" do
+    test "compiles local .cure files, supports incremental noop, force, and clean", %{
+      tmp_root: root
+    } do
+      assert_local_compile_lifecycle(root, cure_backend: :cli)
+    end
+
+    test "compiles a Cure.toml cure_dep and a local .cure consumer together", %{tmp_root: root} do
+      assert_cure_dep_and_consumer(root, cure_backend: :cli)
+    end
+
+    test "returns structured Mix.Task.Compiler.Diagnostic on Cure type error", %{tmp_root: root} do
+      assert_type_error_diagnostic(root, cure_backend: :cli)
+    end
+
+    test "returns a clear diagnostic when the cure binary cannot be found", %{tmp_root: root} do
+      src_dir = Path.join(root, "cure_lib")
+      compile_path = Path.join(root, "ebin")
+      build_dir = Path.join(root, "_build/cure_mix")
+      File.mkdir_p!(src_dir)
+
+      File.write!(Path.join(src_dir, "ok.cure"), """
+      mod MixCureFixture.MissingBin
+        fn id(x: Int) -> Int = x
+      """)
+
+      config = [
+        cure_backend: :cli,
+        cure_bin: Path.join(root, "no_such_cure_binary"),
+        cure_paths: ["cure_lib"],
+        cure_deps: [],
+        cure_build_dir: build_dir
+      ]
+
+      # Temporarily shadow PATH and CURE_BIN/CURE_HOME so fallback does not pick up a real binary
+      previous_bin = System.get_env("CURE_BIN")
+      previous_home = System.get_env("CURE_HOME")
+      previous_path = System.get_env("PATH")
+
+      on_exit(fn ->
+        restore_env("CURE_BIN", previous_bin)
+        restore_env("CURE_HOME", previous_home)
+        restore_env("PATH", previous_path)
+      end)
+
+      System.delete_env("CURE_BIN")
+      System.delete_env("CURE_HOME")
+      System.put_env("PATH", root)
+
+      assert {:error, [%Diagnostic{compiler_name: "cure", severity: :error} = diag]} =
+               CureCompiler.compile_project(config, compile_path, project_dir: root)
+
+      assert diag.message =~ "Could not find the `cure` executable"
+    end
+  end
+
+  # -- Shared assertions -----------------------------------------------------
+
+  defp assert_local_compile_lifecycle(root, extra_config) do
     src_dir = Path.join(root, "cure_lib")
     compile_path = Path.join(root, "ebin")
     build_dir = Path.join(root, "_build/cure_mix")
@@ -53,20 +123,26 @@ defmodule Mix.Tasks.Compile.CureTest do
           else -> Some(a / b)
     """)
 
-    config = [
-      cure_paths: ["cure_lib"],
-      cure_deps: [],
-      cure_build_dir: build_dir
-    ]
+    config =
+      Keyword.merge(
+        [
+          cure_paths: ["cure_lib"],
+          cure_deps: [],
+          cure_build_dir: build_dir
+        ],
+        extra_config
+      )
 
     assert {:ok, []} =
              CureCompiler.compile_project(config, compile_path, project_dir: root)
 
     beam_path = Path.join(compile_path, "Cure.MixCureFixture.Math.beam")
     assert File.regular?(beam_path)
-    assert File.regular?(Path.join(compile_path, BuildManifest.filename()))
+    assert File.regular?(Path.join(compile_path, Backend.manifest_filename()))
 
     # Load the freshly staged BEAM and invoke it from Elixir.
+    assert :ok = MixCure.ensure_stdlib(extra_config)
+
     {:module, mod} =
       :code.load_binary(
         :"Cure.MixCureFixture.Math",
@@ -91,12 +167,12 @@ defmodule Mix.Tasks.Compile.CureTest do
     # clean_project removes Cure BEAMs & manifest but leaves Elixir BEAMs intact.
     assert :ok = CureCompiler.clean_project(config, compile_path)
     refute File.exists?(beam_path)
-    refute File.exists?(Path.join(compile_path, BuildManifest.filename()))
+    refute File.exists?(Path.join(compile_path, Backend.manifest_filename()))
     refute File.exists?(build_dir)
     assert File.regular?(unrelated_beam)
   end
 
-  test "compiles a Cure.toml cure_dep and a local .cure consumer together", %{tmp_root: root} do
+  defp assert_cure_dep_and_consumer(root, extra_config) do
     dep_dir = Path.join(root, "deps/tiny_math")
     dep_lib = Path.join(dep_dir, "lib")
     app_lib = Path.join(root, "cure_lib")
@@ -125,11 +201,15 @@ defmodule Mix.Tasks.Compile.CureTest do
       fn triple_plus_one(x: Int) -> Int = triple(x) + 1
     """)
 
-    config = [
-      cure_paths: ["cure_lib"],
-      cure_deps: [dep_dir],
-      cure_build_dir: build_dir
-    ]
+    config =
+      Keyword.merge(
+        [
+          cure_paths: ["cure_lib"],
+          cure_deps: [dep_dir],
+          cure_build_dir: build_dir
+        ],
+        extra_config
+      )
 
     assert {:ok, []} =
              CureCompiler.compile_project(config, compile_path, project_dir: root)
@@ -156,7 +236,7 @@ defmodule Mix.Tasks.Compile.CureTest do
     assert caller.triple_plus_one(4) == 13
   end
 
-  test "returns structured Mix.Task.Compiler.Diagnostic on Cure type error", %{tmp_root: root} do
+  defp assert_type_error_diagnostic(root, extra_config) do
     src_dir = Path.join(root, "cure_lib")
     compile_path = Path.join(root, "ebin")
     build_dir = Path.join(root, "_build/cure_mix")
@@ -168,15 +248,22 @@ defmodule Mix.Tasks.Compile.CureTest do
       fn bad(x: Int) -> String = x + 1
     """)
 
-    config = [
-      cure_paths: ["cure_lib"],
-      cure_deps: [],
-      cure_build_dir: build_dir
-    ]
+    config =
+      Keyword.merge(
+        [
+          cure_paths: ["cure_lib"],
+          cure_deps: [],
+          cure_build_dir: build_dir
+        ],
+        extra_config
+      )
 
     assert {:error, [%Diagnostic{compiler_name: "cure", severity: :error} = diag | _]} =
              CureCompiler.compile_project(config, compile_path, project_dir: root)
 
     assert is_binary(diag.message) and byte_size(diag.message) > 0
   end
+
+  defp restore_env(var, nil), do: System.delete_env(var)
+  defp restore_env(var, value), do: System.put_env(var, value)
 end

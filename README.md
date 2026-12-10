@@ -86,8 +86,35 @@ All options are configured in `project/0` inside `mix.exs`:
 |---|---|---|
 | `:cure_paths` | `["lib"]` (plus `"proofs"` if present) | Directories containing `.cure` source files for this Mix project. |
 | `:cure_deps` | `[]` | Paths to external `Cure.toml` libraries (for example Git or path deps declared with `app: false, compile: false`). |
-| `:cure_edition` | inferred from `Cure.toml` or Cure default | Explicit Cure edition string (e.g. `"2026"`) for local `.cure` sources when no `Cure.toml` exists at the project root. |
+| `:cure_edition` | inferred from `Cure.toml` or Cure default | Explicit Cure edition string (e.g. `"2026"`) for local `.cure` sources when no `Cure.toml` exists at the project root (library backend). |
 | `:cure_build_dir` | `Path.join(Mix.Project.build_path(), "cure_mix")` | Scratch directory for Cure's content-addressed generations and interface cache. |
+| `:cure_backend` | `:cli` (or `:library` when `USE_CURE_RELEASE=false` and `:cure` is installed) | Compilation backend: `:cli` shells out to the standalone `cure` executable (zero runtime deps); `:library` calls `:cure` in-process. |
+| `:cure_bin` | `CURE_BIN`, `PATH`, or `$CURE_HOME/cure` | Explicit path to the `cure` executable when using the `:cli` backend. |
+
+## Release Mode (Default) vs. `:cure` Source Tree (`USE_CURE_RELEASE=false`)
+
+By default (`USE_CURE_RELEASE=true`), `mix_cure` has **zero external runtime
+dependencies** and shells out to the standalone `cure` release executable:
+
+- `mix_cure` omits `:cure` from its `deps/0` completely (0 runtime deps).
+- `Mix.Tasks.Compile.Cure` invokes `cure compile` (`:cure_bin`, `CURE_BIN`,
+  `cure` on `PATH`, or `$CURE_HOME/cure`) and stages the emitted `Cure.*.beam`
+  files flat into `_build/<env>/lib/<app>/ebin/`.
+- `MixCure.ensure_stdlib!/0` loads precompiled `Cure.Std.*.beam` modules from
+  `:stdlib_dir`, `CURE_LIB`, `$CURE_HOME/priv/ebin`, or `priv/ebin` next to
+  the resolved `cure` binary.
+
+To instead depend on the `:cure` Elixir source tree / Hex package and invoke
+the Cure compiler in-process, set `USE_CURE_RELEASE=false` (or `"0"`):
+
+```bash
+USE_CURE_RELEASE=false mix deps.get
+USE_CURE_RELEASE=false mix compile
+USE_CURE_RELEASE=false mix test
+```
+
+You can also explicitly select the backend per-project via `cure_backend: :cli`
+or `cure_backend: :library` in `project/0` inside `mix.exs`.
 
 ## Calling Cure from Elixir
 

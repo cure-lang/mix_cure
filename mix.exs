@@ -58,17 +58,25 @@ defmodule MixCure.MixProject do
   end
 
   defp deps do
-    [
-      # Core dependency — uses CURE_PATH or the sibling cure-lang checkout during
-      # local development and CI unless MIX_CURE_USE_HEX=1 is set; uses Hex otherwise.
-      cure_dep(),
+    cure_deps() ++
+      [
+        # Development, documentation, and quality
+        {:ex_doc, "~> 0.34", only: :dev, runtime: false},
+        {:excoveralls, "~> 0.18", only: :test, runtime: false},
+        {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
+        {:credo, "~> 1.7", only: [:dev, :test], runtime: false}
+      ]
+  end
 
-      # Development, documentation, and quality
-      {:ex_doc, "~> 0.34", only: :dev, runtime: false},
-      {:excoveralls, "~> 0.18", only: :test, runtime: false},
-      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
-      {:credo, "~> 1.7", only: [:dev, :test], runtime: false}
-    ]
+  # By default, mix_cure has zero runtime dependencies and shells out to the
+  # standalone `cure` release executable. Set USE_CURE_RELEASE=false (or "0")
+  # to depend on the `:cure` Elixir package and compile in-process instead.
+  defp cure_deps do
+    if System.get_env("USE_CURE_RELEASE") in ["false", "0"] do
+      [cure_dep()]
+    else
+      []
+    end
   end
 
   defp cure_dep do
@@ -148,7 +156,12 @@ defmodule MixCure.MixProject do
       formatters: ["html", "epub"],
       groups_for_modules: [
         Runtime: [MixCure],
-        "Mix Compiler": [Mix.Tasks.Compile.Cure]
+        "Mix Compiler": [Mix.Tasks.Compile.Cure],
+        Backends: [
+          MixCure.Backend,
+          MixCure.Backend.Library,
+          MixCure.Backend.CLI
+        ]
       ],
       authors: ["Aleksei Matiushkin"],
       canonical: "https://hexdocs.pm/#{@app}",

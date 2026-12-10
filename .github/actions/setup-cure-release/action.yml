@@ -1,0 +1,134 @@
+name: Set up Cure release
+description: Download, verify, and cache an official Cure GitHub Release escript along with its verified stdlib artifacts
+
+inputs:
+  version:
+    description: >-
+      Cure release tag to install (for example "v0.40.0") or "latest".
+    required: false
+    default: "v0.40.0"
+  elixir-version:
+    description: Elixir version (included in the cache key for compiled priv/ebin artifacts)
+    required: false
+    default: "1.20"
+  otp-version:
+    description: Erlang/OTP version (included in the cache key for compiled priv/ebin artifacts)
+    required: false
+    default: "29"
+
+outputs:
+  home:
+    description: Local filesystem path to the staged Cure release home (CURE_HOME)
+    value: ${{ runner.temp }}/cure-release
+  bin:
+    description: Local filesystem path to the verified Cure release executable (CURE_BIN)
+    value: ${{ runner.temp }}/cure-release/cure
+  tag:
+    description: Resolved Cure release tag (for example "v0.40.0")
+    value: ${{ steps.resolve.outputs.tag }}
+  cache-hit:
+    description: Whether the Cure release bundle was restored from cache
+    value: ${{ steps.cache.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve Cure release tag
+      id: resolve
+      shell: bash
+      env:
+        CURE_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        version="$CURE_VERSION"
+
+        if [ "$version" = "latest" ]; then
+          tag="$(curl -fsSL https://api.github.com/repos/cure-lang/cure-lang/releases/latest \
+            | sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' \
+            | head -n 1)"
+
+          if [ -z "$tag" ]; then
+            tag="$(git ls-remote --tags --sort=-v:refname https://github.com/cure-lang/cure-lang.git 'refs/tags/v*' \
+              | awk -F/ '!/\^\{\}$/ { print $3; exit }')"
+          fi
+        else
+          tag="v${version#v}"
+        fi
+
+        if [ -z "$tag" ]; then
+          echo "Failed to resolve Cure release tag for input '$version'" >&2
+          exit 1
+        fi
+
+        echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+        echo "Resolved Cure release tag: ${tag}"
+
+    - name: Cache Cure release bundle
+      id: cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/cure-release
+        key: ${{ runner.os }}-cure-release-${{ inputs.elixir-version }}-${{ inputs.otp-version }}-${{ steps.resolve.outputs.tag }}
+
+    - name: Download Cure release escript and stage stdlib
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        TAG: ${{ steps.resolve.outputs.tag }}
+        RELEASE_DIR: ${{ runner.temp }}/cure-release
+        SRC_DIR: ${{ runner.temp }}/cure-src
+      run: |
+        set -euo pipefail
+        rm -rf "$RELEASE_DIR" "$SRC_DIR"
+        mkdir -p "$RELEASE_DIR"
+
+        base_url="https://github.com/cure-lang/cure-lang/releases/download/${TAG}"
+        asset="cure-${TAG}.escript"
+
+        (
+          cd "$RELEASE_DIR"
+          curl -fsSL -o "$asset" "${base_url}/${asset}"
+          curl -fsSL -o "${asset}.sha256" "${base_url}/${asset}.sha256"
+          sha256sum -c "${asset}.sha256"
+          mv "$asset" cure
+          rm -f "${asset}.sha256"
+          chmod +x cure
+        )
+
+        # Build the verified stdlib priv/ bundle (priv/ebin, priv/std, priv/trusted)
+        # matching the exact release tag so `cure compile` and `MixCure.ensure_stdlib/1`
+        # work completely standalone without a `:cure` Mix dependency.
+        git clone --depth 1 --branch "$TAG" https://github.com/cure-lang/cure-lang.git "$SRC_DIR"
+        (
+          cd "$SRC_DIR"
+          MIX_ENV=dev mix deps.get
+          MIX_ENV=dev mix compile
+        )
+
+        cp -R "${SRC_DIR}/priv" "${RELEASE_DIR}/priv"
+        rm -rf "$SRC_DIR"
+
+    - name: Verify Cure release and export environment
+      shell: bash
+      env:
+        TAG: ${{ steps.resolve.outputs.tag }}
+        RELEASE_DIR: ${{ runner.temp }}/cure-release
+      run: |
+        set -euo pipefail
+        reported="$("${RELEASE_DIR}/cure" version)"
+        expected="Cure ${TAG#v}"
+        echo "Cure release executable reports: ${reported}"
+
+        if [ "$reported" != "$expected" ]; then
+          echo "Expected '${expected}', got '${reported}'" >&2
+          exit 1
+        fi
+
+        if [ ! -f "${RELEASE_DIR}/priv/ebin/current" ]; then
+          echo "Missing verified stdlib generation in ${RELEASE_DIR}/priv/ebin" >&2
+          exit 1
+        fi
+
+        echo "CURE_HOME=${RELEASE_DIR}" >> "$GITHUB_ENV"
+        echo "CURE_BIN=${RELEASE_DIR}/cure" >> "$GITHUB_ENV"
+        echo "${RELEASE_DIR}" >> "$GITHUB_PATH"
