@@ -1,0 +1,13 @@
+/_build/
+/cover/
+/deps/
+/doc/
+/.dialyzer/*.plt
+/.dialyzer/*.plt.hash
+/.elixir_ls/
+/.yoke/
+/.ragex/
+/tmp/
+/erl_crash.dump
+*.ez
+*.tar
