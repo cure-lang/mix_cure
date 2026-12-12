@@ -6,8 +6,8 @@ Example Elixir/Mix project consuming the local [`cure-ml-kem`](../../../cure-ml-
 Both dependencies are configured with local `path:` references in `mix.exs`:
 
 - `:mix_cure` -> `../..`
-- `:cure_ml_kem` -> `../../../cure-ml-kem` (pure `Cure.toml` library, declared with
-  `app: false, compile: false` and listed in `cure_deps:`)
+- `:cure_ml_kem` -> `../../../cure-ml-kem` (dual-manifest Cure + Mix library,
+  compiled automatically as a normal Mix dependency via `mix_cure`)
 
 ## Running
 

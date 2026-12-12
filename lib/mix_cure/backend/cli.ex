@@ -60,15 +60,14 @@ defmodule MixCure.Backend.CLI do
   def ensure_stdlib(opts \\ []) when is_list(opts) do
     force? = Keyword.get(opts, :force, false)
 
-    with {:ok, beam_dir} <- resolve_stdlib_beam_dir(opts),
-         :ok <- load_beams_from_dir(beam_dir, force?) do
-      load_erlang_stdlib_helpers(beam_dir, opts, force?)
-    else
-      :error ->
-        {:error, :stdlib_not_found}
+    case resolve_stdlib_beam_dir(opts) do
+      {:ok, beam_dir} ->
+        with :ok <- load_beams_from_dir(beam_dir, force?) do
+          load_erlang_stdlib_helpers(beam_dir, opts, force?)
+        end
 
-      {:error, _} = error ->
-        error
+      :error ->
+        load_stdlib_from_escript(opts, force?)
     end
   end
 
@@ -320,6 +319,30 @@ defmodule MixCure.Backend.CLI do
         paths -> paths
       end
     end)
+  end
+
+  defp load_stdlib_from_escript(opts, force?) do
+    with {:ok, bin_path} <- find_executable(opts),
+         {:ok, sections} <- :escript.extract(String.to_charlist(bin_path), []),
+         archive when is_binary(archive) <- Keyword.get(sections, :archive),
+         {:ok, entries} <- :zip.list_dir(archive),
+         [_ | _] = names <- escript_stdlib_entries(entries),
+         {:ok, files} <- :zip.unzip(archive, [:memory, {:file_list, names}]),
+         :ok <- load_beam_binaries(files, force?) do
+      load_erlang_helpers_from_escript(opts, force?)
+    else
+      {:error, _} = error -> error
+      _ -> {:error, :stdlib_not_found}
+    end
+  end
+
+  defp escript_stdlib_entries(entries) do
+    for {:zip_file, name, _, _, _, _} <- entries,
+        str = to_string(name),
+        String.starts_with?(Path.basename(str), "Cure."),
+        String.ends_with?(str, ".beam") do
+      name
+    end
   end
 
   defp load_erlang_helpers_from_escript(opts, force?) do

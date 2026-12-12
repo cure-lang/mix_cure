@@ -71,6 +71,56 @@ defmodule MixCureTest do
       assert :cure_std_nat.of_int(32) == 32
     end
 
+    test "ensure_stdlib/1 falls back to bundled Cure.*.beam entries inside a standalone escript" do
+      tmp = Path.join(System.tmp_dir!(), "mix_cure_escript_#{System.unique_integer([:positive])}")
+      File.mkdir_p!(tmp)
+      on_exit(fn -> File.rm_rf!(tmp) end)
+
+      mod = :"Cure.Std.EscriptFallbackProbe"
+
+      {:module, ^mod, beam, _} =
+        defmodule :"Cure.Std.EscriptFallbackProbe" do
+          def ping, do: :pong
+        end
+
+      :code.purge(mod)
+      :code.delete(mod)
+
+      escript_path = Path.join(tmp, "cure")
+
+      :ok =
+        :escript.create(String.to_charlist(escript_path), [
+          {:shebang, :default},
+          {:archive, [{~c"cure/priv/ebin/Cure.Std.EscriptFallbackProbe.beam", beam}], []}
+        ])
+
+      File.chmod!(escript_path, 0o755)
+
+      prev_home = System.get_env("CURE_HOME")
+      prev_lib = System.get_env("CURE_LIB")
+
+      on_exit(fn ->
+        if prev_home,
+          do: System.put_env("CURE_HOME", prev_home),
+          else: System.delete_env("CURE_HOME")
+
+        if prev_lib, do: System.put_env("CURE_LIB", prev_lib), else: System.delete_env("CURE_LIB")
+        :code.purge(mod)
+        :code.delete(mod)
+      end)
+
+      System.delete_env("CURE_HOME")
+      System.delete_env("CURE_LIB")
+
+      File.cd!(tmp, fn ->
+        assert :ok ==
+                 MixCure.ensure_stdlib(cure_backend: :cli, cure_bin: escript_path, force: true)
+
+        assert MixCure.loaded?("Std.EscriptFallbackProbe")
+        assert MixCure.call("Std.EscriptFallbackProbe", :ping, []) == :pong
+      end)
+    end
+
     test "call/3 invokes exported Cure stdlib functions" do
       assert :ok == MixCure.ensure_stdlib(kind: :option)
       assert MixCure.call("Std.Option", :is_some, [{:some, 42}]) == true

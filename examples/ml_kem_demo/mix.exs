@@ -9,8 +9,6 @@ defmodule MlKemDemo.MixProject do
       version: "0.1.0",
       elixir: "~> 1.18",
       start_permanent: Mix.env() == :prod,
-      compilers: [:cure] ++ Mix.compilers(),
-      cure_deps: [@cure_ml_kem_path],
       deps: deps()
     ]
   end
@@ -24,8 +22,8 @@ defmodule MlKemDemo.MixProject do
 
   defp deps do
     [
-      {:mix_cure, path: "../.."},
-      {:cure_ml_kem, path: @cure_ml_kem_path, app: false, compile: false}
+      {:mix_cure, path: "../..", override: true},
+      {:cure_ml_kem, path: @cure_ml_kem_path}
     ]
   end
 end
