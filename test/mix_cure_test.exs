@@ -67,6 +67,8 @@ defmodule MixCureTest do
     test "ensure_stdlib/1 works via CLI backend" do
       assert :ok == MixCure.ensure_stdlib(cure_backend: :cli, force: true)
       assert MixCure.loaded?("Std.Option")
+      assert match?({:file, _}, :code.is_loaded(:cure_std_nat))
+      assert :cure_std_nat.of_int(32) == 32
     end
 
     test "call/3 invokes exported Cure stdlib functions" do

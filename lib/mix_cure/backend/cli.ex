@@ -60,12 +60,15 @@ defmodule MixCure.Backend.CLI do
   def ensure_stdlib(opts \\ []) when is_list(opts) do
     force? = Keyword.get(opts, :force, false)
 
-    case resolve_stdlib_beam_dir(opts) do
-      {:ok, beam_dir} ->
-        load_beams_from_dir(beam_dir, force?)
-
+    with {:ok, beam_dir} <- resolve_stdlib_beam_dir(opts),
+         :ok <- load_beams_from_dir(beam_dir, force?) do
+      load_erlang_stdlib_helpers(beam_dir, opts, force?)
+    else
       :error ->
         {:error, :stdlib_not_found}
+
+      {:error, _} = error ->
+        error
     end
   end
 
@@ -281,7 +284,11 @@ defmodule MixCure.Backend.CLI do
     |> Path.join("Cure.*.beam")
     |> Path.wildcard()
     |> Enum.sort()
-    |> Enum.reduce_while(:ok, fn path, :ok ->
+    |> load_beam_files(force?)
+  end
+
+  defp load_beam_files(paths, force?) do
+    Enum.reduce_while(paths, :ok, fn path, :ok ->
       case maybe_load_beam(path, force?) do
         :ok -> {:cont, :ok}
         {:error, reason} -> {:halt, {:error, reason}}
@@ -289,16 +296,107 @@ defmodule MixCure.Backend.CLI do
     end)
   end
 
+  defp load_erlang_stdlib_helpers(beam_dir, opts, force?) do
+    case find_erlang_helper_beams(beam_dir, opts) do
+      [_ | _] = paths ->
+        load_beam_files(paths, force?)
+
+      [] ->
+        load_erlang_helpers_from_escript(opts, force?)
+    end
+  end
+
+  defp find_erlang_helper_beams(beam_dir, opts) do
+    candidates =
+      [beam_dir] ++
+        cure_home_erlang_ebin_dirs() ++
+        executable_erlang_ebin_dirs(opts)
+
+    candidates
+    |> Enum.uniq()
+    |> Enum.find_value([], fn dir ->
+      case dir |> Path.join("cure_std_*.beam") |> Path.wildcard() |> Enum.sort() do
+        [] -> nil
+        paths -> paths
+      end
+    end)
+  end
+
+  defp load_erlang_helpers_from_escript(opts, force?) do
+    with {:ok, bin_path} <- find_executable(opts),
+         {:ok, sections} <- :escript.extract(String.to_charlist(bin_path), []),
+         archive when is_binary(archive) <- Keyword.get(sections, :archive),
+         {:ok, entries} <- :zip.list_dir(archive),
+         [_ | _] = names <- escript_helper_entries(entries),
+         {:ok, files} <- :zip.unzip(archive, [:memory, {:file_list, names}]) do
+      load_beam_binaries(files, force?)
+    else
+      _ -> :ok
+    end
+  end
+
+  defp load_beam_binaries(files, force?) do
+    Enum.reduce_while(files, :ok, fn {entry_name, binary}, :ok ->
+      case maybe_load_beam_binary(to_string(entry_name), binary, force?) do
+        :ok -> {:cont, :ok}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
+  end
+
+  defp escript_helper_entries(entries) do
+    for {:zip_file, name, _, _, _, _} <- entries,
+        str = to_string(name),
+        String.starts_with?(Path.basename(str), "cure_std_"),
+        String.ends_with?(str, ".beam") do
+      name
+    end
+  end
+
   defp maybe_load_beam(path, force?) do
+    maybe_load_beam_binary(path, File.read!(path), force?)
+  end
+
+  defp maybe_load_beam_binary(path, binary, force?) do
     mod = path |> Path.basename(".beam") |> String.to_atom()
 
     if not force? and match?({:file, _}, :code.is_loaded(mod)) do
       :ok
     else
-      case :code.load_binary(mod, String.to_charlist(path), File.read!(path)) do
+      case :code.load_binary(mod, String.to_charlist(path), binary) do
         {:module, ^mod} -> :ok
         {:error, reason} -> {:error, {mod, reason}}
       end
+    end
+  end
+
+  defp cure_home_erlang_ebin_dirs do
+    case env_non_empty("CURE_HOME") do
+      nil ->
+        []
+
+      home ->
+        [
+          Path.join([home, "_build", "prod", "lib", "cure", "ebin"]),
+          Path.join([home, "_build", "dev", "lib", "cure", "ebin"]),
+          Path.join([home, "lib", "cure", "ebin"])
+        ]
+    end
+  end
+
+  defp executable_erlang_ebin_dirs(opts) do
+    case find_executable(opts) do
+      {:ok, bin_path} ->
+        real_dir = bin_path |> resolve_symlinks() |> Path.dirname()
+
+        [
+          Path.join([real_dir, "_build", "prod", "lib", "cure", "ebin"]),
+          Path.join([real_dir, "_build", "dev", "lib", "cure", "ebin"]),
+          Path.expand(Path.join([real_dir, "..", "lib", "cure", "ebin"]))
+        ]
+
+      {:error, _} ->
+        []
     end
   end
 
